@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Catálogo - Asesor Digital UY</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: '#FF5722',
+                        darkbg: '#121212',
+                        cardbg: '#1E1E1E'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #121212; color: #ffffff; -webkit-tap-highlight-color: transparent; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        #cart-modal { transition: opacity 0.3s ease-in-out; }
+        .modal-content { transition: transform 0.3s ease-in-out; }
+        .hidden-modal { opacity: 0; pointer-events: none; }
+        .hidden-modal .modal-content { transform: translateY(100%); }
+    </style>
+</head>
+<body class="antialiased pb-24">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-40 bg-darkbg/90 backdrop-blur-md border-b border-gray-800 p-4 flex justify-between items-center">
+        <div>
+            <h1 class="text-xl font-bold text-white tracking-tight">Burger<span class="text-brand">House</span></h1>
+            <p class="text-xs text-gray-400">Menú Digital by Asesor Digital UY</p>
+        </div>
+        <button onclick="toggleModal('cart-modal')" class="relative p-2 bg-cardbg rounded-full border border-gray-700">
+            <i class="ph ph-shopping-cart text-2xl text-brand"></i>
+            <span id="cart-badge" class="absolute -top-1 -right-1 bg-brand text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full shadow-lg hidden">0</span>
+        </button>
+    </header>
+
+    <!-- Navegación -->
+    <nav class="flex overflow-x-auto hide-scrollbar gap-3 p-4 sticky top-[73px] z-30 bg-darkbg">
+        <button class="px-4 py-2 rounded-full bg-brand text-white text-sm font-semibold whitespace-nowrap">🍔 Hamburguesas</button>
+        <button class="px-4 py-2 rounded-full bg-cardbg text-gray-300 text-sm font-semibold whitespace-nowrap border border-gray-700">🍟 Acompañamientos</button>
+        <button class="px-4 py-2 rounded-full bg-cardbg text-gray-300 text-sm font-semibold whitespace-nowrap border border-gray-700">🥤 Bebidas</button>
+    </nav>
+
+    <!-- Menú -->
+    <main class="px-4 grid grid-cols-1 sm:grid-cols-2 gap-4" id="menu-container"></main>
+
+    <!-- Modal del Carrito -->
+    <div id="cart-modal" class="fixed inset-0 z-50 bg-black/80 hidden-modal flex flex-col justify-end">
+        <div class="modal-content bg-cardbg w-full rounded-t-3xl p-6 h-[85vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-bold">Tu Pedido</h2>
+                <button onclick="toggleModal('cart-modal')" class="p-2 text-gray-400 hover:text-white"><i class="ph ph-x text-2xl"></i></button>
+            </div>
+            <div id="cart-items" class="flex-1 overflow-y-auto hide-scrollbar flex flex-col gap-3 mb-4"></div>
+            
+            <div class="border-t border-gray-700 pt-4 mt-auto">
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-gray-400">Total a pagar</span>
+                    <span id="cart-total" class="text-2xl font-bold text-brand">$0</span>
+                </div>
+                <form id="checkout-form" class="space-y-3 mb-4">
+                    <input type="text" id="c-name" required placeholder="Tu Nombre" class="w-full bg-darkbg border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-brand">
+                    <input type="text" id="c-address" required placeholder="Dirección de entrega" class="w-full bg-darkbg border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-brand">
+                    <input type="tel" id="c-phone" required placeholder="Teléfono" class="w-full bg-darkbg border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-brand">
+                </form>
+                <button id="btn-submit" onclick="procesarPedido()" class="w-full bg-brand hover:bg-orange-600 text-white font-bold py-4 rounded-xl text-lg shadow-lg flex justify-center items-center gap-2">
+                    <i class="ph ph-whatsapp logo text-2xl"></i> Enviar Pedido
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Éxito -->
+    <div id="success-modal" class="fixed inset-0 z-[60] bg-brand flex flex-col items-center justify-center p-6 text-center hidden-modal">
+        <i class="ph ph-spinner-gap animate-spin text-6xl text-white mb-4" id="loading-icon"></i>
+        <i class="ph ph-check-circle text-8xl text-white mb-4 drop-shadow-md hidden" id="success-icon"></i>
+        <h2 class="text-3xl font-bold text-white mb-2" id="success-title">Procesando...</h2>
+        <p class="text-white/80 mb-6 text-lg" id="success-desc">Asignando número de orden</p>
+        <div class="bg-white text-brand text-5xl font-black py-4 px-8 rounded-2xl shadow-xl mb-8 tracking-widest hidden" id="order-number-display">
+            #000000
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const WA_PHONE = "59899123456"; 
+        
+        const MENU = [
+            { id: 'b1', name: 'Burger Clásica', desc: 'Carne 180g, cheddar, lechuga, tomate.', price: 350, emoji: '🍔' },
+            { id: 'b2', name: 'Doble Bacon', desc: 'Doble carne, cheddar, bacon.', price: 480, emoji: '🥓' },
+            { id: 'p1', name: 'Papas Cheddar', desc: 'Papas con bacon y verdeo.', price: 250, emoji: '🍟' }
+        ];
+
+        let cart = [];
+        let db, auth, appId;
+
+        async function initFirebase() {
+            try {
+                const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+                appId = typeof __app_id !== 'undefined' ? __app_id : 'demo-burgers';
+                if (Object.keys(firebaseConfig).length > 0) {
+                    const app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+                    await signInAnonymously(auth);
+                }
+            } catch (error) { console.error("Error Firebase:", error); }
+        }
+
+        function renderMenu() {
+            document.getElementById('menu-container').innerHTML = MENU.map(item => `
+                <div class="bg-cardbg rounded-2xl p-4 flex gap-4 border border-gray-800 relative">
+                    <div class="w-20 h-20 bg-darkbg rounded-xl flex items-center justify-center text-4xl">${item.emoji}</div>
+                    <div class="flex-1 flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-bold text-lg text-white">${item.name}</h3>
+                            <p class="text-xs text-gray-400 mt-1">${item.desc}</p>
+                        </div>
+                        <div class="flex justify-between items-center mt-2">
+                            <span class="font-bold text-brand">$${item.price}</span>
+                            <button onclick="addToCart('${item.id}')" class="bg-brand/10 text-brand rounded-lg w-8 h-8 flex items-center justify-center">+</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.addToCart = (id) => {
+            const item = MENU.find(i => i.id === id);
+            const exist = cart.find(i => i.id === id);
+            if (exist) exist.qty++; else cart.push({ ...item, qty: 1 });
+            updateCartUI();
+        };
+
+        window.removeFromCart = (id) => {
+            const index = cart.findIndex(i => i.id === id);
+            if (index !== -1) {
+                if (cart[index].qty > 1) cart[index].qty--; else cart.splice(index, 1);
+            }
+            updateCartUI();
+        };
+
+        function updateCartUI() {
+            const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+            const totalPrice = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            
+            const badge = document.getElementById('cart-badge');
+            badge.innerText = totalItems;
+            totalItems === 0 ? badge.classList.add('hidden') : badge.classList.remove('hidden');
+
+            document.getElementById('cart-total').innerText = `$${totalPrice}`;
+            const btn = document.getElementById('btn-submit');
+            
+            if (cart.length === 0) {
+                document.getElementById('cart-items').innerHTML = '<p class="text-gray-500 text-center mt-10">Tu carrito está vacío.</p>';
+                btn.disabled = true; btn.classList.add('opacity-50');
+            } else {
+                btn.disabled = false; btn.classList.remove('opacity-50');
+                document.getElementById('cart-items').innerHTML = cart.map(item => `
+                    <div class="flex justify-between items-center bg-darkbg p-3 rounded-xl border border-gray-800">
+                        <div><h4 class="font-bold text-sm">${item.name}</h4><span class="text-brand text-sm font-semibold">$${item.price}</span></div>
+                        <div class="flex items-center gap-3 bg-cardbg rounded-lg border border-gray-700">
+                            <button onclick="removeFromCart('${item.id}')" class="w-8 h-8">-</button>
+                            <span class="font-bold text-sm w-4 text-center">${item.qty}</span>
+                            <button onclick="addToCart('${item.id}')" class="w-8 h-8 text-brand">+</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        }
+
+        window.toggleModal = (id) => { document.getElementById(id).classList.toggle('hidden-modal'); };
+
+        window.procesarPedido = async () => {
+            const name = document.getElementById('c-name').value.trim();
+            const address = document.getElementById('c-address').value.trim();
+            const phone = document.getElementById('c-phone').value.trim();
+
+            if (!name || !address || !phone) {
+                alert("Completa tus datos de envío"); return;
+            }
+
+            toggleModal('cart-modal');
+            toggleModal('success-modal');
+
+            let orderNumber = 0;
+            const totalPrice = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+
+            // Obtener la hora actual formateada (ej. 20:35)
+            const ahora = new Date();
+            const horaFormateada = ahora.getHours().toString().padStart(2, '0') + ':' + ahora.getMinutes().toString().padStart(2, '0');
+
+            if (db && auth.currentUser) {
+                try {
+                    const counterRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'orderCounter');
+                    
+                    await runTransaction(db, async (transaction) => {
+                        const sfDoc = await transaction.get(counterRef);
+                        if (!sfDoc.exists()) {
+                            transaction.set(counterRef, { currentOrder: 1 });
+                            orderNumber = 1;
+                        } else {
+                            orderNumber = sfDoc.data().currentOrder + 1;
+                            transaction.update(counterRef, { currentOrder: orderNumber });
+                        }
+                    });
+
+                    const formattedOrderNum = String(orderNumber).padStart(6, '0');
+                    
+                    const pedidosRef = collection(db, 'artifacts', appId, 'public', 'data', 'pedidos');
+                    await addDoc(pedidosRef, {
+                        numeroOrden: formattedOrderNum,
+                        cliente: name,
+                        direccion: address,
+                        telefono: phone,
+                        total: totalPrice,
+                        items: cart,
+                        estado: 'nuevo',
+                        horaRecepcion: horaFormateada,
+                        createdAt: serverTimestamp()
+                    });
+
+                    finalizarEnvio(formattedOrderNum, name, address, phone, totalPrice, horaFormateada);
+
+                } catch (e) {
+                    console.error("Error en transacción:", e);
+                    const fallbackNum = "E-" + Math.floor(Date.now() / 1000).toString().slice(-5);
+                    finalizarEnvio(fallbackNum, name, address, phone, totalPrice, horaFormateada);
+                }
+            } else {
+                 const demoNum = String(Math.floor(Math.random() * 999)).padStart(6, '0');
+                 finalizarEnvio(demoNum, name, address, phone, totalPrice, horaFormateada);
+            }
+        };
+
+        function finalizarEnvio(orderNumStr, name, address, phone, totalPrice, horaStr) {
+            document.getElementById('loading-icon').classList.add('hidden');
+            document.getElementById('success-icon').classList.remove('hidden');
+            document.getElementById('success-title').innerText = "¡Pedido Confirmado!";
+            document.getElementById('success-desc').innerText = "Tu número de orden es:";
+            
+            const display = document.getElementById('order-number-display');
+            display.innerText = `#${orderNumStr}`;
+            display.classList.remove('hidden');
+
+            // Formatear WhatsApp con la HORA DESTACADA
+            let text = `*NUEVO PEDIDO #${orderNumStr}* 🍔\n`;
+            text += `*HORA:* 🕒 ${horaStr} hs\n`;
+            text += `--------------------------\n`;
+            text += `*Cliente:* ${name}\n*Dirección:* ${address}\n*Tel.*: ${phone}\n`;
+            text += `--------------------------\n`;
+            cart.forEach(item => { text += `${item.qty}x ${item.name} ($${item.price * item.qty})\n`; });
+            text += `--------------------------\n*TOTAL: $${totalPrice}*\n--------------------------`;
+
+            const urlWa = `https://wa.me/${WA_PHONE}?text=${encodeURIComponent(text)}`;
+
+            setTimeout(() => { window.location.href = urlWa; }, 2500);
+        }
+
+        initFirebase();
+        renderMenu();
+        updateCartUI();
+    </script>
+</body>
+</html>
+
